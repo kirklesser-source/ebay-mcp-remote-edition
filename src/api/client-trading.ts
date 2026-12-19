@@ -195,6 +195,12 @@ export class TradingApiClient {
       return String(price);
     }
 
+    // Already in XML-builder form ({ '#text', '@_currencyID' }): leave it alone so the
+    // transform is safe to apply twice.
+    if (typeof price === 'object' && price !== null && '#text' in price) {
+      return price;
+    }
+
     const currencyID = price.currencyID ?? price.currency;
 
     // Use fast-xml-parser attribute convention: @_<attrName> for attributes, #text for content

@@ -69,4 +69,11 @@ describe('AddFixedPriceItem serialization', () => {
     expect(body).not.toContain('ReturnsWithinOption');
     expect(body).toContain('<Country>US</Country>');
   });
+
+  it('is safe to transform an item twice (prices are not double-encoded)', () => {
+    const c = makeClient();
+    const once = c.transformItemForXML({ StartPrice: { value: '59.99', currencyID: 'USD' } });
+    const twice = c.transformItemForXML(once);
+    expect(twice.StartPrice).toEqual({ '#text': '59.99', '@_currencyID': 'USD' });
+  });
 });

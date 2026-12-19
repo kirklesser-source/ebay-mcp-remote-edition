@@ -88,8 +88,9 @@ export class TradingApi {
   }
 
   async createListing(item: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const transformed = this.client.transformItemForXML(item);
-    return await this.client.execute('AddFixedPriceItem', { Item: transformed });
+    // execute() runs transformItemForXML on Item; transforming here as well double-encoded
+    // price fields (StartPrice became "undefined") and eBay rejected the call.
+    return await this.client.execute('AddFixedPriceItem', { Item: item });
   }
 
   async reviseListing(
