@@ -103,9 +103,46 @@ export class TradingApiClient {
           transformed[key] = this.transformReturnPolicy(value as any);
           break;
 
+        case 'PictureDetails':
         case 'PicturesDetails':
-          transformed[key] = this.transformPicturesDetails(value as any);
+          // eBay's Trading API tag is PictureDetails; PicturesDetails was a typo kept as an alias.
+          transformed.PictureDetails = this.transformPicturesDetails(value as any);
           break;
+
+        case 'ListingDetails': {
+          const ld = value as Record<string, unknown>;
+          const out: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(ld)) {
+            if (v === undefined || v === null) continue;
+            out[k] =
+              k === 'MinimumBestOfferPrice' || k === 'BestOfferAutoAcceptPrice'
+                ? this.transformPrice(v as any)
+                : v;
+          }
+          transformed[key] = out;
+          break;
+        }
+
+        case 'ShippingPackageDetails': {
+          const pkg = value as Record<string, unknown>;
+          const out: Record<string, unknown> = {};
+          const unitFor: Record<string, string> = {
+            PackageDepth: 'in',
+            PackageLength: 'in',
+            PackageWidth: 'in',
+            WeightMajor: 'lbs',
+            WeightMinor: 'oz',
+          };
+          for (const [k, v] of Object.entries(pkg)) {
+            if (v === undefined || v === null) continue;
+            out[k] =
+              unitFor[k] && (typeof v === 'number' || typeof v === 'string')
+                ? { '#text': String(v), '@_unit': unitFor[k] }
+                : v;
+          }
+          transformed[key] = out;
+          break;
+        }
 
         case 'ItemSpecifics':
           transformed[key] = this.transformItemSpecifics(value as any);
@@ -141,7 +178,7 @@ export class TradingApiClient {
     // can accidentally attempt to change an active listing's country and eBay rejects it as
     // "Input data is invalid." Skip this default for partial revise payloads.
     if (options.ensureCountry !== false && !transformed.Country) {
-      transformed.Country = 'USA';
+      transformed.Country = 'US';
     }
 
     return transformed;
@@ -173,28 +210,43 @@ export class TradingApiClient {
   private transformShippingDetails(sd: Record<string, unknown>): Record<string, unknown> {
     const transformed: Record<string, unknown> = {};
 
-    if (sd.HandlingTime !== undefined) {
-      transformed.HandlingTime = sd.HandlingTime;
-    }
+    // HandlingTime is not a ShippingDetails child in the Trading API (DispatchTimeMax is used
+    // on Item instead), so it is intentionally not forwarded.
 
     if (sd.ShippingServiceOptions) {
-      const options = sd.ShippingServiceOptions as Record<string, unknown>;
-      const serviceOption: Record<string, unknown> = {};
+      const rawOptions = Array.isArray(sd.ShippingServiceOptions)
+        ? (sd.ShippingServiceOptions as Record<string, unknown>[])
+        : [sd.ShippingServiceOptions as Record<string, unknown>];
 
-      if (options.ShippingServicePriority) {
-        serviceOption.ShippingServicePriority = options.ShippingServicePriority;
+      // ShippingType belongs on ShippingDetails, not on each service option.
+      const shippingType =
+        (sd.ShippingType as string | undefined) ??
+        (rawOptions.find((o) => o.ShippingType)?.ShippingType as string | undefined);
+      if (shippingType) {
+        transformed.ShippingType = shippingType;
       }
-      if (options.ShippingServiceID) {
-        serviceOption.ShippingServiceID = options.ShippingServiceID;
-      }
-      if (options.ShippingServiceCost) {
-        serviceOption.ShippingServiceCost = this.transformPrice(options.ShippingServiceCost as any);
-      }
-      if (options.ShippingType) {
-        serviceOption.ShippingType = options.ShippingType;
-      }
+      const isCalculated = shippingType === 'Calculated';
 
-      transformed.ShippingServiceOptions = serviceOption;
+      transformed.ShippingServiceOptions = rawOptions.map((options) => {
+        const serviceOption: Record<string, unknown> = {};
+        // Trading API element is ShippingService (the service code), not ShippingServiceID.
+        const service = options.ShippingService ?? options.ShippingServiceID;
+        if (service) {
+          serviceOption.ShippingService = service;
+        }
+        if (options.ShippingServicePriority) {
+          serviceOption.ShippingServicePriority = options.ShippingServicePriority;
+        }
+        if (options.ShippingServiceCost !== undefined && !isCalculated) {
+          serviceOption.ShippingServiceCost = this.transformPrice(
+            options.ShippingServiceCost as any
+          );
+        }
+        if (options.FreeShipping !== undefined) {
+          serviceOption.FreeShipping = options.FreeShipping;
+        }
+        return serviceOption;
+      });
     }
 
     if (sd.InternationalShippingServiceOption) {
@@ -204,19 +256,18 @@ export class TradingApiClient {
         if (option.ShippingServicePriority) {
           transformedOption.ShippingServicePriority = option.ShippingServicePriority;
         }
-        if (option.ShippingServiceID) {
-          transformedOption.ShippingServiceID = option.ShippingServiceID;
+        const intlService = option.ShippingService ?? option.ShippingServiceID;
+        if (intlService) {
+          transformedOption.ShippingService = intlService;
         }
         if (option.ShippingServiceCost) {
           transformedOption.ShippingServiceCost = this.transformPrice(
             option.ShippingServiceCost as any
           );
         }
-        if (option.ShippingType) {
-          transformedOption.ShippingType = option.ShippingType;
-        }
         if (option.Country) {
-          transformedOption.Country = Array.isArray(option.Country)
+          // Trading API element for international destinations is ShipToLocation.
+          transformedOption.ShipToLocation = Array.isArray(option.Country)
             ? option.Country
             : [option.Country];
         }
@@ -244,6 +295,11 @@ export class TradingApiClient {
       } else {
         transformed.ReturnsAcceptedOption = val;
       }
+    }
+    const returnsNotAccepted = transformed.ReturnsAcceptedOption === 'ReturnsNotAccepted';
+    if (returnsNotAccepted) {
+      // eBay rejects return windows/refund options when returns are not accepted.
+      return transformed;
     }
     if (rp.ReturnsWithinOption !== undefined) {
       const val = rp.ReturnsWithinOption as string;
@@ -372,8 +428,13 @@ export class TradingApiClient {
     if (result.Ack === 'Failure' || result.Ack === 'PartialFailure') {
       const errors = result.Errors;
       const firstError = Array.isArray(errors) ? errors[0] : errors;
+      const short = firstError?.ShortMessage;
+      const long = firstError?.LongMessage;
+      const code = firstError?.ErrorCode;
       const message =
-        firstError?.ShortMessage || firstError?.LongMessage || 'Unknown Trading API error';
+        [code ? `[${code}]` : '', short, long && long !== short ? `- ${long}` : '']
+          .filter(Boolean)
+          .join(' ') || 'Unknown Trading API error';
       throw new Error(message);
     }
 

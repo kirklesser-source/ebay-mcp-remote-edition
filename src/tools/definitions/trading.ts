@@ -45,21 +45,41 @@ const TradingItemSchema = z.object({
   Subtitle: z.string().optional().describe('Item subtitle (max 35 characters)'),
   Description: z.string().optional().describe('HTML description of the item'),
   ItemSpecifics: ItemSpecificsSchema.optional().describe('Product specifics/attributes'),
+  PictureDetails: z
+    .object({
+      GalleryType: z.string().optional().describe('Gallery type, e.g., Gallery, Plus'),
+      PictureURL: z.array(z.string()).describe('Array of eBay-hosted image URLs'),
+    })
+    .optional()
+    .describe('Picture details for the listing (Trading API tag name)'),
   PicturesDetails: z
     .object({
       GalleryType: z.string().optional().describe('Gallery type, e.g., Plus, Summary'),
       PictureURL: z.array(z.string()).describe('Array of image URLs'),
     })
     .optional()
-    .describe('Picture details for the listing'),
+    .describe('Deprecated alias of PictureDetails; sent to eBay as PictureDetails'),
   ShippingDetails: z
     .object({
+      ShippingType: z
+        .string()
+        .optional()
+        .describe(
+          'Shipping type for the listing: Flat or Calculated (defaults to the option ShippingType)'
+        ),
       ShippingServiceOptions: z
         .object({
           ShippingServicePriority: z.string().optional().describe('Shipping priority (1-9)'),
-          ShippingServiceID: z.string().describe('eBay shipping service ID'),
-          ShippingServiceCost: PriceWithCurrencySchema.describe('Shipping cost'),
-          ShippingType: z.string().describe('Shipping type: Flat, FlatPlusHandling, or Calculated'),
+          ShippingServiceID: z
+            .string()
+            .describe('eBay shipping service code, e.g. USPSParcel (sent as ShippingService)'),
+          ShippingServiceCost: PriceWithCurrencySchema.optional().describe(
+            'Shipping cost (omit for Calculated shipping)'
+          ),
+          ShippingType: z
+            .string()
+            .optional()
+            .describe('Shipping type: Flat or Calculated (moved to ShippingDetails level)'),
         })
         .describe('Domestic shipping service options'),
       InternationalShippingServiceOption: z
@@ -93,6 +113,34 @@ const TradingItemSchema = z.object({
     .describe('Return policy for the listing'),
   PaymentMethods: z.array(z.string()).optional().describe('Accepted payment methods'),
   ProxyItem: z.boolean().optional().describe('Whether this is a proxy item'),
+  Location: z.string().optional().describe('Item location, e.g. "Newark, California"'),
+  PostalCode: z.string().optional().describe('Item location postal code'),
+  BestOfferDetails: z
+    .object({ BestOfferEnabled: z.boolean().describe('Allow Best Offers') })
+    .optional()
+    .describe('Best Offer settings'),
+  ListingDetails: z
+    .object({
+      MinimumBestOfferPrice: PriceWithCurrencySchema.optional().describe(
+        'Auto-decline offers below this price'
+      ),
+      BestOfferAutoAcceptPrice: PriceWithCurrencySchema.optional().describe(
+        'Auto-accept offers at or above this price'
+      ),
+    })
+    .optional()
+    .describe('Best Offer auto-accept / auto-decline thresholds'),
+  ShippingPackageDetails: z
+    .object({
+      ShippingPackage: z.string().optional().describe('e.g. PackageThickEnvelope'),
+      PackageDepth: z.union([z.number(), z.string()]).optional().describe('Inches'),
+      PackageLength: z.union([z.number(), z.string()]).optional().describe('Inches'),
+      PackageWidth: z.union([z.number(), z.string()]).optional().describe('Inches'),
+      WeightMajor: z.union([z.number(), z.string()]).optional().describe('Pounds'),
+      WeightMinor: z.union([z.number(), z.string()]).optional().describe('Ounces'),
+    })
+    .optional()
+    .describe('Package size and weight (needed for Calculated shipping)'),
 });
 
 export const tradingTools: ToolDefinition[] = [
