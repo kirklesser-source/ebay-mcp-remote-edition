@@ -93,6 +93,15 @@ export class TradingApi {
     return await this.client.execute('AddFixedPriceItem', { Item: item });
   }
 
+  async createAuctionListing(item: Record<string, unknown>): Promise<Record<string, unknown>> {
+    // Auction-style (Chinese) listings use AddItem, not AddFixedPriceItem. eBay does not allow
+    // Best Offer on auctions, so any Best Offer fields are dropped here.
+    const { BestOfferDetails: _bo, ListingDetails: _ld, ...rest } = item;
+    return await this.client.execute('AddItem', {
+      Item: { ...rest, ListingType: 'Chinese', Quantity: 1 },
+    });
+  }
+
   async reviseListing(
     itemId: string,
     fields: Record<string, unknown>

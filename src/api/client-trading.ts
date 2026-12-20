@@ -76,6 +76,8 @@ export class TradingApiClient {
           break;
 
         case 'StartPrice':
+        case 'BuyItNowPrice':
+        case 'ReservePrice':
           transformed[key] = this.transformPrice(value as any);
           break;
 

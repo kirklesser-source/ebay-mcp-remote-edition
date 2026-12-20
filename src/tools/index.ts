@@ -2639,6 +2639,8 @@ export async function executeTool(
       return await api.trading.getListing(args.itemId as string);
     case 'ebay_create_listing':
       return await api.trading.createListing(args.item as Record<string, unknown>);
+    case 'ebay_create_auction_listing':
+      return await api.trading.createAuctionListing(args.item as Record<string, unknown>);
     case 'ebay_revise_listing': {
       const itemId = args.itemId as string;
       const fields = args.fields as Record<string, unknown>;

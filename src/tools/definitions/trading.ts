@@ -143,6 +143,23 @@ const TradingItemSchema = z.object({
     .describe('Package size and weight (needed for Calculated shipping)'),
 });
 
+// Auction-style listing: same item shape, but ListingType Chinese and auction-only fields.
+const AuctionItemSchema = TradingItemSchema.omit({
+  ListingType: true,
+  BestOfferDetails: true,
+  ListingDetails: true,
+}).extend({
+  ListingType: z.literal('Chinese').describe('Must be "Chinese" (auction)'),
+  BuyItNowPrice: PriceWithCurrencySchema.optional().describe(
+    'Optional Buy It Now price; must be at least 30% above StartPrice'
+  ),
+  ReservePrice: PriceWithCurrencySchema.optional().describe('Optional reserve price'),
+  ScheduleTime: z
+    .string()
+    .optional()
+    .describe('Optional scheduled start, ISO 8601 UTC, e.g. 2026-12-21T02:00:00.000Z'),
+});
+
 export const tradingTools: ToolDefinition[] = [
   {
     name: 'ebay_get_active_listings',
@@ -171,6 +188,15 @@ export const tradingTools: ToolDefinition[] = [
       item: TradingItemSchema.describe(
         'Trading API item object with eBay-specific field structure.'
       ),
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: 'ebay_create_auction_listing',
+    description:
+      'Create a new auction-style listing (optionally with Buy It Now and a scheduled start).\n\nUses the Trading API (AddItem, ListingType Chinese). StartPrice is the opening bid. ListingDuration: Days_1, Days_3, Days_5, Days_7 or Days_10. Best Offer is not allowed on auctions. Photos must be eBay-hosted URLs (use ebay_upload_images).\n\nRequired: User OAuth token.',
+    inputSchema: {
+      item: AuctionItemSchema.describe('Trading API item object for an auction listing.'),
     },
     annotations: { readOnlyHint: false },
   },
