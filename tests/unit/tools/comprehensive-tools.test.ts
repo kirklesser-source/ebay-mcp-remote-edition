@@ -895,9 +895,32 @@ describe('Comprehensive Tools Coverage', () => {
 
     it('ebay_send_offer_to_interested_buyers', async () => {
       vi.mocked(mockApi.negotiation.sendOfferToInterestedBuyers).mockResolvedValue(undefined);
-      const offerRequest = { message: 'Test' };
-      await executeTool(mockApi, 'ebay_send_offer_to_interested_buyers', offerRequest);
-      expect(mockApi.negotiation.sendOfferToInterestedBuyers).toHaveBeenCalledWith(offerRequest);
+      const offerData = {
+        allowCounterOffer: true,
+        offeredItems: [
+          { listingId: '123', quantity: 1, price: { currency: 'USD', value: '24.00' } },
+        ],
+      };
+      await executeTool(mockApi, 'ebay_send_offer_to_interested_buyers', {
+        offerId: '123',
+        offerData,
+      });
+      expect(mockApi.negotiation.sendOfferToInterestedBuyers).toHaveBeenCalledWith(offerData);
+    });
+
+    it('ebay_send_offer_to_interested_buyers converts snake_case and rejects empty offers', async () => {
+      vi.mocked(mockApi.negotiation.sendOfferToInterestedBuyers).mockResolvedValue(undefined);
+      await executeTool(mockApi, 'ebay_send_offer_to_interested_buyers', {
+        offerId: '1',
+        offerData: { allow_counter_offer: false, offered_items: [{ listing_id: '9' }] },
+      });
+      expect(mockApi.negotiation.sendOfferToInterestedBuyers).toHaveBeenCalledWith({
+        allowCounterOffer: false,
+        offeredItems: [{ listingId: '9' }],
+      });
+      await expect(
+        executeTool(mockApi, 'ebay_send_offer_to_interested_buyers', { message: 'Test' })
+      ).rejects.toThrow();
     });
 
     it('ebay_search_messages', async () => {

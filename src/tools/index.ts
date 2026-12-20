@@ -70,7 +70,6 @@ import {
 import {
   findEligibleItemsSchema,
   getOffersToBuyersSchema,
-  sendOfferToInterestedBuyersSchema,
 } from '@/utils/communication/negotiation.js';
 import {
   createDestinationSchema,
@@ -460,6 +459,31 @@ export function getToolDefinitions(): ToolDefinition[] {
 /**
  * Execute a tool based on its name
  */
+
+const SNAKE_TO_CAMEL_OFFER_KEYS: Record<string, string> = {
+  allow_counter_offer: 'allowCounterOffer',
+  offer_duration: 'offerDuration',
+  offered_items: 'offeredItems',
+  listing_id: 'listingId',
+  discount_percentage: 'discountPercentage',
+};
+
+/** Convert a send-offer payload to the camelCase body eBay's Negotiation API expects. */
+function normalizeOfferToBuyersBody(input: Record<string, unknown>): Record<string, unknown> {
+  const convert = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(convert);
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        out[SNAKE_TO_CAMEL_OFFER_KEYS[k] ?? k] = convert(v);
+      }
+      return out;
+    }
+    return value;
+  };
+  return convert(input) as Record<string, unknown>;
+}
+
 export async function executeTool(
   api: EbaySellerApi,
   toolName: string,
@@ -2183,8 +2207,19 @@ export async function executeTool(
       );
     }
     case 'ebay_send_offer_to_interested_buyers': {
-      const validated = sendOfferToInterestedBuyersSchema.parse(args);
-      return await api.negotiation.sendOfferToInterestedBuyers(validated);
+      // The tool's input is { offerId, offerData }. Previously the whole args object was parsed
+      // against the snake_case schema (which stripped offerData) and sent, so eBay received no
+      // offeredItems ("Offer details cannot be empty"). Send offerData, in eBay's camelCase.
+      const raw =
+        args.offerData && typeof args.offerData === 'object'
+          ? (args.offerData as Record<string, unknown>)
+          : args;
+      const body = normalizeOfferToBuyersBody(raw);
+      const items = body.offeredItems as unknown[] | undefined;
+      if (!Array.isArray(items) || items.length === 0) {
+        throw new Error('offerData.offeredItems must list at least one { listingId, price }');
+      }
+      return await api.negotiation.sendOfferToInterestedBuyers(body);
     }
     case 'ebay_find_eligible_items': {
       const validated = findEligibleItemsSchema.parse(args);
